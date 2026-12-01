@@ -501,7 +501,9 @@ function colorPicker(box,obj,onchange){
       powerMeter(pm,obj.ch);onchange();};
     sl.append(d);
   });
-  box.append(sl,pm);
+  const save=document.createElement("button");save.textContent="Save sliders as preset…";save.style.marginTop="8px";
+  save.onclick=()=>savePreset(obj.ch.map(Math.round),()=>{delete obj._custom;colorPicker(box,obj,onchange);});
+  box.append(sl,pm,save);
 }
 
 /* graph */
@@ -683,7 +685,13 @@ function ovr(on){
   const ch=sliderVals(),preset=(nowPreset&&S.app_presets[nowPreset]&&+$("master").value===100&&S.app_presets[nowPreset].every((v,i)=>v===ch[i]))?nowPreset:null;
   run(on?"Turning on":"Turning off",()=>api("/api/override",{on,minutes:dur,ch,preset,targets:targets()}));
 }
-async function savePreset(){const n=prompt("Preset name?");if(!n)return;try{await api("/api/presets",{name:n.trim(),ch:sliderVals()});toast("Saved "+n);refresh();}catch(e){toast(e.message,true);}}
+// Saves a custom mix as a named preset (Right now sliders by default). `after` re-renders the caller's picker
+// once the new preset is loaded, so it shows up selected without discarding unsaved edits.
+async function savePreset(ch,after){
+  const n=(prompt("Preset name?")||"").trim();if(!n)return;
+  try{await api("/api/presets",{name:n,ch:ch||sliderVals()});toast("Saved "+n);await refresh();if(after)after();}
+  catch(e){toast(e.message,true);}
+}
 async function delPreset(n){if(!confirm(`Delete preset "${n}"?`))return;await api("/api/presets/"+encodeURIComponent(n),null,"DELETE");refresh();}
 
 /* ---------- advanced ---------- */
