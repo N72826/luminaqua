@@ -325,7 +325,7 @@ tr.selpt td{background:#17405a}
       <button class="grow" onclick="ovr(false)">Turn off</button>
     </div>
     <div class="row" style="margin-top:8px">
-      <button onclick="savePreset()">Save sliders as preset…</button>
+      <button onclick="savePreset(null,n=>{nowSel=n;renderNowColors();})">Save sliders as preset…</button>
       <button onclick="useForTimer()">Use sliders for daily timer</button>
     </div>
     <p class="note">Afterwards the lights go back to their schedule automatically.</p>
@@ -341,7 +341,7 @@ const LINKS={
 };
 const CH=[["R","--r"],["G","--g"],["B","--b"],["UV","--uv"]];
 const DUR=[[15,"15 min"],[30,"30 min"],[60,"1 h"],[120,"2 h"],[240,"4 h"]];
-let S=null, T=null, dirty=false, adv=[], dur=60, nowPreset=null, selected=new Set(), loadedFor="";
+let S=null, T=null, dirty=false, adv=[], dur=60, nowPreset=null, nowSel=null, selected=new Set(), loadedFor="";
 const selLights=()=>S.lights.filter(l=>selected.has(l.mac));
 const targets=()=>[...selected];
 const forLabel=()=>{const ls=selLights();return ls.length===S.lights.length&&ls.length>1?(ls.length===2?"· both lights":`· all ${ls.length} lights`):ls.length?"· "+ls.map(l=>l.name).join(" & "):"· no light selected";};
@@ -676,9 +676,10 @@ function sliderVals(){const m=+$("master").value/100;return CH.map((_,i)=>Math.r
 function setSliders(ch){$("master").value=100;$("masterOut").textContent="100%";ch.forEach((v,i)=>{$("s"+i).value=v;$("o"+i).textContent=v+"%";});nowPower();}
 const nowCh=()=>CH.map((_,i)=>+$("s"+i).value);
 function nowPower(){const m=+$("master").value/100;powerMeter($("nowPower"),nowCh().map(v=>v*m),!!nowPreset&&m===1);}
+// nowPreset = factory preset to send byte-exact; nowSel = whichever chip (factory or saved) is highlighted
 function renderNowColors(){
   const box=$("nowColors");box.innerHTML="";
-  allColors().forEach(({n,c,factory})=>box.append(chip(n,c,{sel:nowPreset===n,del:false,onclick:()=>{setSliders(c);nowPreset=factory?n:null;renderNowColors();nowPower();}})));
+  allColors().forEach(({n,c,factory})=>box.append(chip(n,c,{sel:nowSel===n,del:false,onclick:()=>{setSliders(c);nowPreset=factory?n:null;nowSel=n;renderNowColors();nowPower();}})));
 }
 function renderDur(){const b=$("dur");b.innerHTML="";DUR.forEach(([m,l])=>{const x=document.createElement("button");x.textContent=l;if(m===dur)x.className="sel";x.onclick=()=>{dur=m;renderDur();};b.append(x);});}
 function ovr(on){
@@ -689,7 +690,7 @@ function ovr(on){
 // once the new preset is loaded, so it shows up selected without discarding unsaved edits.
 async function savePreset(ch,after){
   const n=(prompt("Preset name?")||"").trim();if(!n)return;
-  try{await api("/api/presets",{name:n,ch:ch||sliderVals()});toast("Saved "+n);await refresh();if(after)after();}
+  try{await api("/api/presets",{name:n,ch:ch||sliderVals()});toast("Saved "+n);await refresh();if(after)after(n);}
   catch(e){toast(e.message,true);}
 }
 async function delPreset(n){if(!confirm(`Delete preset "${n}"?`))return;await api("/api/presets/"+encodeURIComponent(n),null,"DELETE");refresh();}
@@ -904,7 +905,7 @@ async function refresh(first){
   $("empty").style.display=none&&$("addPanel").style.display==="none"?"":"none";
   $("lightsHint").style.display=S.lights.length>1?"":"none";
   renderLights();loadSelected(first);
-  if(first&&selLights().length){setSliders(selLights()[0].timer.ch);nowPreset=selLights()[0].timer.preset;showTab("curve");}
+  if(first&&selLights().length){setSliders(selLights()[0].timer.ch);nowPreset=nowSel=selLights()[0].timer.preset;showTab("curve");}
   renderNowColors();
 }
 
@@ -912,7 +913,7 @@ CH.forEach(([lab,col],i)=>{
   const d=document.createElement("div");d.className="slider";
   d.innerHTML=`<label style="color:var(${col})">${lab}</label><input id="s${i}" type="range" min="0" max="100" value="50" style="--c:var(${col})"><output id="o${i}">50%</output>`;
   $("sliders").append(d);
-  d.querySelector("input").oninput=e=>{$("o"+i).textContent=e.target.value+"%";nowPreset=null;renderNowColors();nowPower();};
+  d.querySelector("input").oninput=e=>{$("o"+i).textContent=e.target.value+"%";nowPreset=nowSel=null;renderNowColors();nowPower();};
 });
 $("master").oninput=e=>{$("masterOut").textContent=e.target.value+"%";nowPower();};
 renderDur();nowPower();
