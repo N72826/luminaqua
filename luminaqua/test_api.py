@@ -297,6 +297,10 @@ assert PP.power_pct([b / 235 * 100 for b in PP.curve_raw(hot, 660)]) <= PP.POWER
 assert PP.power_pct([b / 235 * 100 for b in PP.raw_levels((235, 235, 235, 235))[2:6]]) <= PP.POWER_LIMIT
 st = c.get("/api/state").json()
 assert st["power_weights"] == [0.39, 0.41, 0.53, 0.11] and st["max_power"] == 100
+# the page shows the Pi's clock: state carries its UTC offset (whole minutes) and zone name
+import datetime as _dt
+assert st["tz_offset"] == int(_dt.datetime.now().astimezone().utcoffset().total_seconds()) and st["tz_offset"] % 60 == 0
+assert isinstance(st["tz_name"], str) and st["tz_name"]
 for name, tpl in st["curve_templates"].items():   # starter templates fit the budget at 100 %
     for pt in tpl["points"]:
         if pt.get("ch"):

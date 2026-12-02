@@ -382,6 +382,12 @@ function chip(n,ch,{sel,del,onclick}){
   if(del){const x=document.createElement("span");x.className="x";x.textContent="×";x.onclick=e=>{e.stopPropagation();delPreset(n);};el.append(x);}
   return el;
 }
+/* Time comes from the Pi, which runs the schedules: its clock and its time zone, not this browser's
+   (privacy browsers like LibreWolf report UTC). piDate() is the Pi's local wall-clock time read with getUTC*. */
+let clockSkew=0;
+const piEpoch=()=>(Date.now()+clockSkew)/1000;
+function piDate(){const off=S&&S.tz_offset!=null?S.tz_offset:-new Date().getTimezoneOffset()*60;return new Date((piEpoch()+off)*1000);}
+function piMin(){const d=piDate();return d.getUTCHours()*60+d.getUTCMinutes()+d.getUTCSeconds()/60;}
 function allColors(){return [...Object.entries(S.app_presets).map(([n,c])=>({n,c,factory:true})),...Object.entries(S.presets).map(([n,c])=>({n,c,factory:false}))];}
 
 /* ---------- daily timer ---------- */
@@ -406,7 +412,7 @@ function arc(cx,cy,r,a0,a1){ // angles in minutes of day, 0 at top
 }
 function drawRing(){
   const on=toMin(T.start),off=T.end==="24:00"?1440:toMin(T.end),fade=S.ramp_hours[T.ramp]*60;
-  const now=new Date(),nm=now.getHours()*60+now.getMinutes();
+  const nm=Math.floor(piMin());
   const pt=(m,r)=>{const a=(m/1440)*2*Math.PI-Math.PI/2;return [100+r*Math.cos(a),100+r*Math.sin(a)];};
   const col=`rgb(${Math.round(60+195*T.ch[0]/100)},${Math.round(60+195*T.ch[1]/100)},${Math.round(80+175*T.ch[2]/100)})`;
   let s=`<circle cx="100" cy="100" r="80" fill="none" stroke="#1d3550" stroke-width="18"/>`;
@@ -525,7 +531,7 @@ function drawCurve(){
   const line=pts.map((p,i)=>(i?"L":"M")+p[0].toFixed(1)+","+p[1].toFixed(1)).join(" ");
   s+=`<path d="${line} L${pts[pts.length-1][0]},${cy(0)} L${pts[0][0]},${cy(0)} Z" fill="url(#cg)" fill-opacity=".22"/>`;
   s+=`<path d="${line}" fill="none" stroke="url(#cg)" stroke-width="3" stroke-linejoin="round"/>`;
-  const n=new Date(),nm=n.getHours()*60+n.getMinutes()+n.getSeconds()/60;
+  const nm=piMin();
   const showNow=nm>=cView[0]&&nm<=cView[1],nv=showNow?curveAt(nm):0;
   if(showNow)s+=`<line x1="${cx(nm)}" x2="${cx(nm)}" y1="${PAD.t}" y2="${CH_-PAD.b}" stroke="#fff" stroke-opacity=".35" stroke-dasharray="3 4"/>`;
   pts.forEach((p,i)=>{const sel=i===selPt;s+=`<circle data-i="${i}" cx="${p[0]}" cy="${p[1]}" r="${sel?12:9}" fill="${pp()?pointRGB(C.points[i]):"#0b1a24"}" stroke="${sel?"#fff":pointRGB(C.points[i])}" stroke-width="3" pointer-events="none"/>`;});
@@ -544,7 +550,7 @@ function drawCurve(){
   updateReadouts();
 }
 function updateReadouts(){
-  const n=new Date(),nm=n.getHours()*60+n.getMinutes()+n.getSeconds()/60,first=C.points[0].t,last=C.points[C.points.length-1].t;
+  const nm=piMin(),first=C.points[0].t,last=C.points[C.points.length-1].t;
   const ls=selLights(),running=ls.length&&ls.every(l=>l.mode==="curve");
   let h=nm<toMin(first)||nm>toMin(last)?`Now: <b>off</b> — the curve runs ${t12(first)} – ${t12(last)}`
     :`Now: <b>${Math.round(curveAt(nm))}%</b> — ${chText(rawPct(curveRawAt(nm)))}`;
@@ -724,7 +730,7 @@ function drawTimeline(){
     const sp=document.createElement("span");sp.style.left=(h/24*100)+"%";sp.textContent=t12(fmt(h*60)).replace(":00","");ax.append(sp);
     if(h>0&&h<24){const g=document.createElement("div");g.className="gl";g.style.left=(h/24*100)+"%";tl.append(g);}
   }
-  const n=new Date(),nw=document.createElement("div");nw.className="now";nw.style.left=((n.getHours()*60+n.getMinutes())/14.4)+"%";nw.title="now";tl.append(nw);
+  const nw=document.createElement("div");nw.className="now";nw.style.left=(Math.floor(piMin())/14.4)+"%";nw.title="now";tl.append(nw);
   adv.forEach(s=>{
     if(!/^\d\d:\d\d$/.test(s.start)||!/^\d\d:\d\d$/.test(s.end))return;
     const a=toMin(s.start),b=toMin(s.end);if(b<=a)return;
@@ -753,16 +759,16 @@ function sendAdvanced(){
 const MODE_NAME={timer:"Daily Timer",curve:"Smooth Curve",advanced:"Advanced Mode"};
 function lightStatus(l){
   const o=l.override,t=l.timer;
-  if(o){const m=Math.max(0,Math.round((o.until-Date.now()/1000)/60));
+  if(o){const m=Math.max(0,Math.round((o.until-piEpoch())/60));
     return {big:o.on?`Temporary • On${o.preset?" — "+o.preset:""}`:"Temporary • Off",sub:`Back to ${MODE_NAME[l.mode]} in ${m} min`,bulb:o.on?"ov":""};}
   if(l.mode==="advanced")return {big:"Advanced Mode",sub:"Running its 8-step schedule on the light",bulb:"on"};
   if(l.mode==="curve"){const p=l.curve.points,first=p[0].t,last=p[p.length-1].t,peak=Math.round(l.curve_peak);
     const col=l.curve.mode==="per_point"?"day-sim colors":(l.curve.preset||"custom color");
-    const n=new Date(),nm=n.getHours()*60+n.getMinutes(),c=l.curve_now_ch.map(Math.round);
+    const nm=Math.floor(piMin()),c=l.curve_now_ch.map(Math.round);
     if(nm>=toMin(first)&&nm<=toMin(last))return {big:`Smooth Curve • now ${Math.round(l.curve_now)}% • Peak ${peak}% • Off ${t12(last)}`,
       sub:`R ${c[0]}% • G ${c[1]}% • B ${c[2]}% • UV ${c[3]}%`,bulb:l.curve_now>0?"on":""};
     return {big:`Smooth Curve • off now • Peak ${peak}%`,sub:`Starts ${t12(first)} • ${col}`,bulb:""};}
-  const n=new Date(),nm=n.getHours()*60+n.getMinutes(),on=toMin(t.start),off=t.end==="24:00"?1440:toMin(t.end);
+  const nm=Math.floor(piMin()),on=toMin(t.start),off=t.end==="24:00"?1440:toMin(t.end);
   const inWin=on<off?(nm>=on&&nm<off):(nm>=on||nm<off),col=t.preset||"Custom color";
   return inWin?{big:`Daily Timer • ${col} • Off ${t12(t.end)}`,sub:"On now",bulb:"on"}:{big:`Daily Timer • ${col} • On ${t12(t.start)}`,sub:"Off now",bulb:""};
 }
@@ -892,6 +898,7 @@ function loadSelected(force){
 
 async function refresh(first){
   try{S=await api("/api/state");}catch(e){toast("Can't reach LuminAqua: "+e.message,true);return;}
+  clockSkew=S.now*1000-Date.now();
   if(first){
     // Start with ONE light (the tanks run different schedules): the last one used, else the first.
     let saved=null;try{saved=JSON.parse(localStorage.getItem("luminaqua.sel"));}catch(e){}
@@ -923,7 +930,8 @@ renderDur();nowPower();
 });
 const route=()=>{const a=location.hash==="#about";document.body.classList.toggle("showabout",a);if(a)window.scrollTo(0,0);};
 addEventListener("hashchange",route);route();
-setInterval(()=>{$("clock").textContent=new Date().toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit",hour12:true});},1000);
+setInterval(()=>{const c=$("clock");c.textContent=piDate().toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit",hour12:true,timeZone:"UTC"});
+  c.title=S&&S.tz_name?"LuminAqua's time ("+S.tz_name+")":"";},1000);
 setInterval(()=>refresh(),10000);
 refresh(true);
 </script>

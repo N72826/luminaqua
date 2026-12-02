@@ -529,6 +529,9 @@ def get_state():
         "power_weights": list(P.POWER_WEIGHTS), "max_power": P.MAX_POWER,
         "curve_templates": CURVE_TEMPLATES, "curve_profiles": STATE["curve_profiles"],
         "ramp_hours": P.RAMP_HOURS, "now": time.time(),
+        # The Pi's time zone: the page shows the Pi's clock (the schedules run on it), not the browser's.
+        "tz_offset": int(dt.datetime.now().astimezone().utcoffset().total_seconds()),
+        "tz_name": dt.datetime.now().astimezone().tzname(),
     }
 
 
