@@ -84,6 +84,10 @@ Got another model working? Please [open an issue](../../issues) so it can be add
 - A microSD card (8 GB+) and **Raspberry Pi OS** (Bookworm or newer; "Lite" is plenty).
 - Your lights powered on, and the **official app closed** — a light that's connected to a phone is invisible to everything else.
 
+> [!TIP]
+> **No Pi?** There's also an **[ESP32 version](esp32/)** that runs the same page on a $5–15 ESP32 board, with an
+> optional DS3231 clock module for power cuts. It's new and not yet tested on real lights.
+
 ## Install
 
 **1. Flash the card.** In [Raspberry Pi Imager](https://www.raspberrypi.com/software/) choose Raspberry Pi OS Lite,
