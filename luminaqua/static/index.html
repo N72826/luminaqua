@@ -168,6 +168,8 @@ select{font:inherit;background:#0e2131;border:1px solid var(--line);color:var(--
 tr.selpt td{background:#17405a}
 .sw1{display:inline-block;width:26px;height:22px;border-radius:6px;border:1px solid var(--line);vertical-align:middle;cursor:pointer}
 .single .ppcol{display:none}
+.shift{display:grid;grid-template-columns:auto 1fr;gap:8px 12px;align-items:center}
+.shift>span{color:var(--dim);font-size:13px}
 #toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translateX(-50%) translateY(140px);background:#0f2a3b;border:1px solid var(--line);padding:10px 16px;border-radius:12px;transition:transform .25s;max-width:calc(100% - 32px);z-index:5}
 #toast.show{transform:translateX(-50%) translateY(0)}
 #toast.err{border-color:var(--danger)}
@@ -265,6 +267,14 @@ tr.selpt td{background:#17405a}
         <tbody id="cpts"></tbody>
       </table>
       <div class="row" style="margin-top:8px"><button onclick="addPoint()">+ Add point</button></div>
+      <h3>Shift all points</h3>
+      <div class="shift">
+        <span>Time</span>
+        <div class="seg"><button onclick="shiftTime(-60)">−1 h</button><button onclick="shiftTime(-15)">−15 min</button><button onclick="shiftTime(15)">+15 min</button><button onclick="shiftTime(60)">+1 h</button></div>
+        <span>Brightness</span>
+        <div class="seg"><button onclick="scaleBright(0.9)">−10%</button><button onclick="scaleBright(1/0.9)">+10%</button></div>
+      </div>
+      <p class="note" style="margin-top:6px">Moves the whole curve earlier or later, or makes it dimmer or brighter, keeping its shape. 0% points stay at 0%.</p>
       <div id="singleColor"><h3>Color</h3><div id="curveColors"></div></div>
       <p class="ow" data-ow="curve"></p>
       <div class="row" style="margin-top:10px">
@@ -657,6 +667,24 @@ function addPoint(){
   const prev=C.points[best]; // new points inherit the previous point's color
   C.points.splice(best+1,0,{t:fmt(m),pct:Math.round(curveAt(m)),preset:prev.preset||null,ch:prev.ch?[...prev.ch]:null});
   selPt=best+1;cMarkDirty();renderCurve();
+}
+// Move every point by the same number of minutes, keeping the whole curve inside 00:00–23:55.
+function shiftTime(d){
+  const ms=C.points.map(p=>toMin(p.t)),lo=-ms[0],hi=1435-ms[ms.length-1],s=Math.max(lo,Math.min(hi,d));
+  if(!s){toast(d<0?"The curve already starts at 12:00 AM":"The curve already ends at 11:55 PM",true);return;}
+  C.points.forEach((p,i)=>p.t=fmt(ms[i]+s));
+  cMarkDirty();renderCurve();
+  toast(`Curve moved ${s<0?"earlier":"later"} by ${Math.abs(s)} min`+(s!==d?" (as far as it goes)":"")+" — press Save & run to use it");
+}
+// Scale every point's brightness by the same factor, so the shape is kept and 0% stays 0%.
+function scaleBright(f){
+  const peak=Math.max(...C.points.map(p=>+p.pct));
+  if(!peak){toast("Every point is at 0%",true);return;}
+  if(f>1&&peak>=100){toast("The brightest point is already at 100%",true);return;}
+  f=Math.min(f,100/peak);
+  const rnd=f<1?Math.floor:Math.ceil; // so low values never get stuck by rounding
+  C.points.forEach(p=>p.pct=Math.max(0,Math.min(100,rnd(+p.pct*f-1e-9*Math.sign(f-1)))));
+  cMarkDirty();renderCurve();
 }
 function svgPt(e){const r=$("curve").getBoundingClientRect();return [(e.clientX-r.left)*CW/r.width,(e.clientY-r.top)*CH_/r.height];}
 $("curve").addEventListener("pointerdown",e=>{const i=e.target.dataset&&e.target.dataset.i;if(i==null)return;
