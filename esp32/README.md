@@ -39,6 +39,9 @@ The same LuminAqua — same page, same features — running on a **$5–15 ESP32
 4. In the PlatformIO toolbar pick the environment for your board (`env:esp32-s3` or `env:esp32`) and click
    **Upload** (→). The first build downloads the ESP32 tools and takes a few minutes.
    *Upload won't start?* Hold the **BOOT** button, tap **RST**, then release BOOT and try again.
+   *No port shows up on Windows?* Many boards use a Silicon Labs CP210x USB chip, which Windows doesn't
+   set up by itself: install the **CP210x Universal Windows Driver** from silabs.com, then plug the board in again.
+   (Boards with a CH340 chip need the CH340 driver instead.)
 5. Optional: click **Serial Monitor** (🔌) to watch what it's doing.
 
 Command line instead: `pio run -e esp32-s3 -t upload` then `pio device monitor`.

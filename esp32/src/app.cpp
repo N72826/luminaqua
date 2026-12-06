@@ -196,6 +196,44 @@ static void defaultLight(JsonObject light, const String &name) {
   light["override"] = nullptr;  // {until, on, ch, preset}
 }
 
+static bool validCh(JsonVariantConst v);
+static bool goodCurve(JsonVariantConst c) {
+  if (!validCh(c["ch"]) || !c["mode"].is<const char *>() || c["points"].size() < 2) return false;
+  for (JsonVariantConst p : c["points"].as<JsonArrayConst>())
+    if (!p["t"].is<const char *>() || !p["pct"].is<float>() || !(p["ch"].isNull() || validCh(p["ch"]))) return false;
+  return true;
+}
+// Earlier ESP32 builds could save timers, curves and colors without their channel values (or with
+// garbled text), which broke the page. Put defaults back for anything unusable; good data is kept.
+static void repairState() {
+  bool fixed = false;
+  for (JsonPair kv : STATE["lights"].as<JsonObject>()) {
+    JsonObject s = kv.value();
+    JsonDocument t, c;
+    deserializeJson(t, DEFAULT_TIMER);
+    deserializeJson(c, DEFAULT_CURVE);
+    if (!validCh(s["timer"]["ch"]) || !s["timer"]["start"].is<const char *>() || !s["timer"]["end"].is<const char *>())
+      s["timer"] = t, fixed = true;
+    if (!goodCurve(s["curve"])) s["curve"] = c, fixed = true;
+    const char *mode = s["mode"] | "";
+    if (strcmp(mode, "timer") && strcmp(mode, "curve") && strcmp(mode, "advanced")) s["mode"] = "timer", fixed = true;
+    if (!s["advanced"].is<JsonArray>()) s["advanced"].to<JsonArray>(), fixed = true;
+    if (!s["override"].isNull() && !validCh(s["override"]["ch"])) s["override"] = nullptr, fixed = true;
+  }
+  std::vector<String> bad;
+  for (JsonPair kv : STATE["presets"].as<JsonObject>())
+    if (!validCh(kv.value())) bad.push_back(kv.key().c_str());
+  for (auto &n : bad) STATE["presets"].remove(n), fixed = true;
+  bad.clear();
+  for (JsonPair kv : STATE["curve_profiles"].as<JsonObject>())
+    if (!goodCurve(kv.value())) bad.push_back(kv.key().c_str());
+  for (auto &n : bad) STATE["curve_profiles"].remove(n), fixed = true;
+  if (fixed) {
+    Serial.println("Repaired saved settings from an older version");
+    saveState();
+  }
+}
+
 static void loadState() {
   bool ok = false;
   if (LittleFS.exists(STATE_FILE)) {
@@ -211,6 +249,7 @@ static void loadState() {
   if (!STATE["lights"].is<JsonObject>()) STATE["lights"].to<JsonObject>();
   if (!STATE["presets"].is<JsonObject>()) STATE["presets"].to<JsonObject>();
   if (!STATE["curve_profiles"].is<JsonObject>()) STATE["curve_profiles"].to<JsonObject>();
+  repairState();
   for (JsonPair kv : STATE["lights"].as<JsonObject>()) {
     Light *L = new Light();
     L->mac = kv.key().c_str();
@@ -264,13 +303,19 @@ static bool validCh(JsonVariantConst v) {
   return true;
 }
 static bool validTime(JsonVariantConst v) { return v.is<const char *>() && P::parseHM(v) >= 0; }
-static void copyCh(JsonVariant dst, JsonVariantConst src) {
-  JsonArray a = dst.to<JsonArray>();
+// Both take the destination as written (t["ch"], o["preset"], ...): converting a missing member to
+// JsonVariant first would give a null variant and silently drop the value.
+template <typename Dst>
+static void copyCh(Dst dst, JsonVariantConst src) {
+  JsonArray a = dst.template to<JsonArray>();
   for (JsonVariantConst x : src.as<JsonArrayConst>()) a.add(x.as<float>());
 }
-static void factoryOrNull(JsonVariant dst, JsonVariantConst preset) {
-  const char *p = preset.as<const char *>();
-  if (P::findPreset(p)) dst.set(p);
+// Stores the preset's own name (a constant), never a pointer into the request body: ArduinoJson keeps
+// a const char* by pointer, and the body is freed when the request ends.
+template <typename Dst>
+static void factoryOrNull(Dst dst, JsonVariantConst preset) {
+  const P::Preset *p = P::findPreset(preset.as<const char *>());
+  if (p) dst.set(p->name);
   else dst.set(nullptr);
 }
 
@@ -281,7 +326,7 @@ static String cleanCurve(JsonVariantConst in, JsonObject out) {
   JsonArrayConst pts = in["points"];
   if (pts.isNull() || pts.size() < 2 || pts.size() > 24) return "a curve needs 2-24 points";
   if (!validCh(in["ch"])) return "channel values must be 0-100";
-  out["mode"] = mode;
+  out["mode"] = strcmp(mode, "single") ? "per_point" : "single";  // constants, not the body's string
   JsonArray op = out["points"].to<JsonArray>();
   int prev = -1;
   for (JsonVariantConst p : pts) {
@@ -594,7 +639,7 @@ static void apiOverride() {
     o["until"] = until;
     o["on"] = on;
     o["ch"] = ch;
-    if (preset) o["preset"] = preset; else o["preset"] = nullptr;
+    if (preset) o["preset"] = String(preset); else o["preset"] = nullptr;  // a copy: the body is freed after
   }
   saveState();
   if (!any) {
